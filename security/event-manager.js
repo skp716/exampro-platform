@@ -37,9 +37,9 @@ export function createSecurityEventManager({
     if (typeof reason !== "string" || !reason.trim()) return false;
 
     const event = Object.freeze({
+      ...details,
       reason,
-      at: now(),
-      ...details
+      at: now()
     });
 
     if (TELEMETRY_ONLY_REASONS.has(reason)) {
