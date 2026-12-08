@@ -115,3 +115,61 @@ test("invalid module inputs fail closed without attaching listeners", () => {
   resizeCleanup();
   assert.equal(win.count("resize"), 0);
 });
+
+import { createSecurityEventManager } from "../event-manager.js";
+
+test("central event manager deduplicates overlapping penalty signals", () => {
+  const violations = [];
+  const telemetry = [];
+  let clock = 10000;
+  const manager = createSecurityEventManager({
+    onViolation: event => violations.push(event),
+    onTelemetry: event => telemetry.push(event),
+    cooldownMs: 1200,
+    now: () => clock
+  });
+  assert.equal(manager.report("page-hidden"), true);
+  clock += 100;
+  assert.equal(manager.report("focus-lost"), false);
+  clock += 100;
+  assert.equal(manager.report("fullscreen-exit"), false);
+  assert.equal(violations.length, 1);
+  clock += 1200;
+  assert.equal(manager.report("reduced-or-split-screen"), true);
+  assert.equal(violations.length, 2);
+});
+
+test("central event manager keeps clipboard events telemetry-only", () => {
+  const violations = [];
+  const telemetry = [];
+  const manager = createSecurityEventManager({
+    onViolation: event => violations.push(event),
+    onTelemetry: event => telemetry.push(event),
+    now: () => 5000
+  });
+  assert.equal(manager.report("copy-attempt"), true);
+  assert.equal(manager.report("paste-attempt"), true);
+  assert.equal(manager.report("context-menu-attempt"), true);
+  assert.equal(violations.length, 0);
+  assert.deepEqual(telemetry.map(event => event.reason), [
+    "copy-attempt", "paste-attempt", "context-menu-attempt"
+  ]);
+});
+
+test("central event manager can reset cooldown and rejects unknown penalty reasons", () => {
+  const violations = [];
+  const telemetry = [];
+  let clock = 100;
+  const manager = createSecurityEventManager({
+    onViolation: event => violations.push(event),
+    onTelemetry: event => telemetry.push(event),
+    now: () => clock
+  });
+  assert.equal(manager.report("page-hidden"), true);
+  assert.equal(manager.report("made-up-reason"), false);
+  assert.equal(telemetry.length, 1);
+  assert.equal(manager.report("focus-lost"), false);
+  manager.reset();
+  assert.equal(manager.report("focus-lost"), true);
+  assert.equal(violations.length, 2);
+});
