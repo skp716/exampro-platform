@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createSecurityManager } from "../core.js";
+import { SECURITY_CONFIG, isSecurityModuleEnabled } from "../config.js";
+import { createVisibilityModule } from "../modules/visibility.js";
+import { createFullscreenModule } from "../modules/fullscreen.js";
+import { createFocusModule } from "../modules/focus.js";
+import { createResizeModule } from "../modules/resize.js";
+import { createClipboardModule } from "../modules/clipboard.js";
+
+class FakeTarget {
+  constructor() { this.listeners = new Map(); }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+  }
+  removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+  emit(type, event = {}) {
+    for (const fn of [...(this.listeners.get(type) || [])]) fn(event);
+  }
+  count(type) { return this.listeners.get(type)?.size || 0; }
+}
+
+test("new security configuration is disabled by default", () => {
+  assert.equal(SECURITY_CONFIG.enabled, false);
+  for (const enabled of Object.values(SECURITY_CONFIG.modules)) assert.equal(enabled, false);
+  assert.equal(isSecurityModuleEnabled("visibility"), false);
+  assert.equal(isSecurityModuleEnabled("not-a-module"), false);
+});
+
+test("manager does not start disabled modules and prevents duplicate starts", () => {
+  const target = new FakeTarget();
+  let calls = 0;
+  const manager = createSecurityManager({ enabled: true, modules: { visibility: true } });
+  manager.register("visibility", () => {
+    target.addEventListener("visibilitychange", () => calls++);
+    return () => target.listeners.clear();
+  });
+  assert.equal(manager.start("visibility"), true);
+  assert.equal(manager.start("visibility"), false);
+  assert.equal(target.count("visibilitychange"), 1);
+  manager.stop("visibility");
+  assert.equal(target.count("visibilitychange"), 0);
+  assert.equal(manager.stop("visibility"), false);
+});
+
+test("visibility module reports hidden state and cleans up", () => {
+  const doc = new FakeTarget(); doc.hidden = false;
+  const events = [];
+  const cleanup = createVisibilityModule({ documentRef: doc, onViolation: x => events.push(x) });
+  doc.hidden = true; doc.emit("visibilitychange");
+  assert.deepEqual(events, ["page-hidden"]);
+  cleanup(); doc.emit("visibilitychange");
+  assert.equal(events.length, 1);
+});
+
+test("fullscreen module reports exit only and cleans up", () => {
+  const doc = new FakeTarget(); doc.fullscreenElement = null;
+  const events = [];
+  const cleanup = createFullscreenModule({ documentRef: doc, onViolation: x => events.push(x) });
+  doc.emit("fullscreenchange");
+  assert.deepEqual(events, ["fullscreen-exit"]);
+  doc.fullscreenElement = {}; doc.emit("fullscreenchange");
+  assert.equal(events.length, 1);
+  cleanup(); doc.fullscreenElement = null; doc.emit("fullscreenchange");
+  assert.equal(events.length, 1);
+});
+
+test("focus module reports blur and cleans up", () => {
+  const win = new FakeTarget(); const events = [];
+  const cleanup = createFocusModule({ windowRef: win, onViolation: x => events.push(x) });
+  win.emit("blur");
+  assert.deepEqual(events, ["focus-lost"]);
+  cleanup(); win.emit("blur");
+  assert.equal(events.length, 1);
+});
+
+test("resize module applies supplied baseline and threshold", () => {
+  const win = new FakeTarget(); win.innerWidth = 800; win.innerHeight = 600;
+  const events = [];
+  const cleanup = createResizeModule({
+    windowRef: win, getBaselineArea: () => 800 * 600, threshold: 0.72,
+    onViolation: x => events.push(x)
+  });
+  win.innerWidth = 600; win.innerHeight = 600; win.emit("resize");
+  assert.deepEqual(events, ["reduced-or-split-screen"]);
+  win.innerWidth = 800; win.innerHeight = 600; win.emit("resize");
+  assert.equal(events.length, 1);
+  cleanup(); win.innerWidth = 100; win.emit("resize");
+  assert.equal(events.length, 1);
+});
+
+test("clipboard module blocks configured events and removes listeners", () => {
+  const doc = new FakeTarget(); const events = [];
+  const cleanup = createClipboardModule({ documentRef: doc, onViolation: x => events.push(x) });
+  for (const [name, reason] of [["copy","copy-attempt"],["paste","paste-attempt"],["contextmenu","context-menu-attempt"]]) {
+    let prevented = false;
+    doc.emit(name, { preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(events.at(-1), reason);
+  }
+  cleanup();
+  assert.equal(doc.count("copy"), 0);
+  assert.equal(doc.count("paste"), 0);
+  assert.equal(doc.count("contextmenu"), 0);
+});
+
+test("invalid module inputs fail closed without attaching listeners", () => {
+  const doc = new FakeTarget();
+  const cleanup = createVisibilityModule({ documentRef: doc });
+  cleanup();
+  assert.equal(doc.count("visibilitychange"), 0);
+  const win = new FakeTarget();
+  const resizeCleanup = createResizeModule({ windowRef: win, getBaselineArea: () => 100, threshold: 2, onViolation() {} });
+  resizeCleanup();
+  assert.equal(win.count("resize"), 0);
+});
