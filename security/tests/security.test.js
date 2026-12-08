@@ -117,6 +117,7 @@ test("invalid module inputs fail closed without attaching listeners", () => {
 });
 
 import { createSecurityEventManager } from "../event-manager.js";
+import { createBrowserSecuritySuite } from "../browser-suite.js";
 
 test("central event manager deduplicates overlapping penalty signals", () => {
   const violations = [];
@@ -172,4 +173,60 @@ test("central event manager can reset cooldown and rejects unknown penalty reaso
   manager.reset();
   assert.equal(manager.report("focus-lost"), true);
   assert.equal(violations.length, 2);
+});
+
+
+test("event manager does not allow caller details to override reason or timestamp", () => {
+  const violations = [];
+  const manager = createSecurityEventManager({
+    onViolation: event => violations.push(event),
+    now: () => 12345
+  });
+  manager.report("page-hidden", { reason: "focus-lost", at: 1 });
+  assert.equal(violations[0].reason, "page-hidden");
+  assert.equal(violations[0].at, 12345);
+});
+
+test("browser suite remains dormant until enabled and cleans up all listeners", () => {
+  const doc = new FakeTarget();
+  doc.hidden = false;
+  doc.fullscreenElement = {};
+  const win = new FakeTarget();
+  win.innerWidth = 800;
+  win.innerHeight = 600;
+  const disabled = createBrowserSecuritySuite({
+    config: { enabled: false, modules: { visibility: true } },
+    onViolation() {},
+    documentRef: doc,
+    windowRef: win,
+    getBaselineArea: () => 800 * 600
+  });
+  assert.deepEqual(disabled.startEnabled(), []);
+  assert.equal(doc.count("visibilitychange"), 0);
+
+  const violations = [];
+  const suite = createBrowserSecuritySuite({
+    config: { enabled: true, modules: {
+      visibility: true, fullscreen: true, focus: true, resize: true, clipboard: true
+    } },
+    onViolation: event => violations.push(event),
+    documentRef: doc,
+    windowRef: win,
+    getBaselineArea: () => 800 * 600,
+    now: () => 20000
+  });
+  assert.deepEqual(suite.startEnabled(), ["visibility", "fullscreen", "focus", "resize", "clipboard"]);
+  assert.deepEqual(suite.startEnabled(), []);
+  doc.hidden = true;
+  doc.emit("visibilitychange");
+  win.emit("blur");
+  doc.fullscreenElement = null;
+  doc.emit("fullscreenchange");
+  assert.equal(violations.length, 1);
+  suite.stopAll();
+  assert.equal(doc.count("visibilitychange"), 0);
+  assert.equal(doc.count("fullscreenchange"), 0);
+  assert.equal(doc.count("copy"), 0);
+  assert.equal(win.count("blur"), 0);
+  assert.equal(win.count("resize"), 0);
 });
