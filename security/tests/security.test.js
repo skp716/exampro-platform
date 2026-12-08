@@ -82,7 +82,7 @@ test("resize module applies supplied baseline and threshold", () => {
     windowRef: win, getBaselineArea: () => 800 * 600, threshold: 0.72,
     onViolation: x => events.push(x)
   });
-  win.innerWidth = 600; win.innerHeight = 600; win.emit("resize");
+  win.innerWidth = 550; win.innerHeight = 600; win.emit("resize");
   assert.deepEqual(events, ["reduced-or-split-screen"]);
   win.innerWidth = 800; win.innerHeight = 600; win.emit("resize");
   assert.equal(events.length, 1);
