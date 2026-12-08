@@ -10,7 +10,9 @@ Status: Modular foundation and isolated browser-monitoring modules staged; produ
 
 - Added safe-default configuration and lifecycle manager under `security/`.
 - Added isolated visibility, fullscreen, focus, resize, and clipboard/context-menu modules. Each module attaches listeners only when explicitly started and returns cleanup.
-- Added Node built-in test runner and eight unit tests; all eight passed in the local isolated Node test run.
+- Added a central event manager that deduplicates overlapping penalty-eligible browser signals within a 1,200 ms cooldown; clipboard/context-menu events remain telemetry-only in the new framework.
+- Added an explicit opt-in browser suite that composes the modules but does not start itself and is not imported by the portal.
+- Added Node built-in test runner and 13 unit tests; all 13 passed in the local isolated Node test run (Node v22.16.0).
 - Confirmed `index.html`, `admin.html`, `firestore.rules`, and `firebase.json` are not changed in this development diff.
 - Existing inline student monitoring already handles these same browser events and applies penalties. Therefore the new modules remain unreferenced and disabled; integrating them directly now could duplicate events/penalties. A single deduplicating adapter and a controlled replacement plan are required before integration.
 - No browser end-to-end test, Firebase Emulator test, or production test has been run yet.
