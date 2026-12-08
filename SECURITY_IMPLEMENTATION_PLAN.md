@@ -4,7 +4,16 @@ Repository: `skp716/exampro-platform`
 Protected baseline: `main` at `c6c1fc58028509247e0e0149ffe8e005c7092db6`
 Working branch: `security/development-20261208`
 Backup branch: `backup/pre-security-audit-20261208`
-Status: Audit and architecture planning; no production changes.
+Status: Modular foundation and isolated browser-monitoring modules staged; production unchanged.
+
+## Staging progress (2026-12-08)
+
+- Added safe-default configuration and lifecycle manager under `security/`.
+- Added isolated visibility, fullscreen, focus, resize, and clipboard/context-menu modules. Each module attaches listeners only when explicitly started and returns cleanup.
+- Added Node built-in test runner and eight unit tests; all eight passed in the local isolated Node test run.
+- Confirmed `index.html`, `admin.html`, `firestore.rules`, and `firebase.json` are not changed in this development diff.
+- Existing inline student monitoring already handles these same browser events and applies penalties. Therefore the new modules remain unreferenced and disabled; integrating them directly now could duplicate events/penalties. A single deduplicating adapter and a controlled replacement plan are required before integration.
+- No browser end-to-end test, Firebase Emulator test, or production test has been run yet.
 
 ## Non-negotiable guardrails
 
