@@ -1,83 +1,98 @@
-# Security Hardening Plan
+# Bookesh / Exam Elite Security Hardening Plan
 
 Repository: `skp716/exampro-platform`
-Target implementation branch: `security/hardening-existing-login-20261123`
-Baseline: `main` commit `fad2648482babe5a37695160f7d893b8dc75a586`
+Protected baseline: `main` at `c6c1fc58028509247e0e0149ffe8e005c7092db6`
+Working branch: `security/development-20261208`
+Backup branch: `backup/pre-security-audit-20261208`
+Status: Audit and architecture planning; no production changes.
 
-## Guardrails
+## Non-negotiable guardrails
 
-- Keep the existing student login flow. Do not add Email OTP or Mobile OTP.
-- Preserve all current student, institute-admin, and super-admin screens and workflows.
-- Do not modify the `main` branch, merge a pull request, or deploy Firebase resources without explicit user approval.
-- Make changes only in this repository and on the implementation branch.
-- Do not publish rules that block existing clients until their replacement backend path has been implemented and tested.
-- Do not delete or migrate existing student results, attempts, exam sessions, question banks, or institute configuration as part of a security change.
-- Keep a tested rollback path for every production configuration change.
+- Work only in this repository and the working branch above.
+- Do not modify `main`, merge, or deploy to the live website without explicit approval.
+- Preserve existing login, exam UI, question banks, student workflow, admin screens, reports, leaderboard, feedback, recovery and force-save behavior.
+- Keep security modules in the separate `security/` directory. Do not edit `index.html` for this foundation stage.
+- No production Firestore Rules, Auth, Functions, Hosting, App Check or database changes during staging work.
+- Do not delete or rewrite existing results, attempts, sessions, question banks or institute configuration.
+- Feature modules must be independently configurable and reversible. A client-side feature flag does not roll back server rules or backend deployments; those require separately versioned release and rollback steps.
 
-## Baseline findings (verified from the current main branch)
+## Verified baseline observations
 
-1. Student portal uses Firebase Anonymous Authentication (`index.html`).
-2. The student browser calculates correct/wrong counts and score locally.
-3. The student browser writes draft and completed result data to Firestore.
-4. Firestore rules validate result ownership and basic field shape, but cannot prove that the submitted score matches the answer key.
-5. Attempt locks are keyed from exam ID + entered email while ownership is tied to an anonymous Firebase UID. This does not prove control of the entered email.
-6. Exam timer, tab/focus events, penalties, and auto-submission are primarily browser-controlled.
-7. `firebase.json` currently configures Firestore rules only; no Cloud Functions source/package was found on `main`.
-8. Question source files are in the public GitHub repository. Client-side answer-key data must be treated as public.
-9. Existing `firestore.rules` allow a student to update a draft result to a completed result; rules do not independently calculate the score.
-10. The current student UI and login flow are to remain unchanged during the backend migration.
+1. Student portal in `index.html` uses Firebase Anonymous Authentication and the existing name/email + center-code flow.
+2. Student-side code calculates correct/wrong counts, marks, negative deductions and final score.
+3. Browser code writes progress, draft results and completion data to Firestore.
+4. Firestore Rules are configured through `firebase.json`; rule enforcement cannot independently verify a score against a private answer key.
+5. Attempt locks and session documents are present; ownership is tied to Firebase UID, while entered email is not independently verified.
+6. Tab visibility, blur/focus, fullscreen, resize, copy/paste and related penalties are monitored in browser code. These are useful telemetry, not tamper-proof proof of misconduct.
+7. `security.js` contains overlapping copy/paste and tab monitoring logic but is not loaded by the current `index.html`. Blindly importing it risks duplicate listeners and duplicate penalties.
+8. `screen-awake.js` is a separate Wake Lock helper.
+9. The repository contains public question JSON/assets. Any answer key delivered in public static files or to student browsers must be treated as discoverable.
+10. Admin code uses Firebase Auth and an `admins/{uid}` active membership check; institute scope and role boundaries require a full Rules + query + function audit before tightening.
+11. `firebase.json` currently declares Firestore Rules configuration; no Cloud Functions source/package was found in the inspected repository tree.
 
-## Implementation sequence
+These findings are based on static source inspection. They do not yet constitute a full live Firebase configuration audit or penetration test.
 
-### Phase 0 — Safety and regression baseline
-- Preserve a backup ref and use the dedicated implementation branch.
-- Capture current login, center validation, exam start/resume, answer save, feedback, result review, admin leaderboard, force-submit/retake and export behavior.
-- Add automated tests before changing security-sensitive flows.
-- Record existing Firestore document shapes and query patterns before changing rules.
+## Architecture
 
-### Phase 1 — Trusted result evaluation
-- Add Firebase Cloud Functions (2nd gen) using a supported Node.js runtime.
-- Move answer-key evaluation, marks, negative marking, penalty caps, duration checks and final result creation to trusted server code.
-- Do not accept score/correct/wrong values from the browser as authoritative.
-- Store or publish answer keys only in a server-readable location that student clients cannot read.
-- Keep the existing result document fields compatible with the admin reports wherever possible.
-- Keep the client-side review UI, but source authoritative result values from the backend.
+- `security/config.js`: centralized, safe-default feature flags.
+- `security/core.js`: small lifecycle/registry layer; modules are explicitly registered and started/stopped.
+- Future modules will each own their listeners/resources and return cleanup functions.
+- No module attaches listeners merely by being imported.
+- No integration into the student portal until module-level tests and duplicate-listener checks pass.
+- Security events should be treated as telemetry; only trusted server-side validation may authorize final results.
 
-### Phase 2 — Existing-login attempt protection
-- Retain Anonymous Authentication and the current name/email form.
-- Enforce one active/completed attempt using a server transaction and authenticated UID.
-- Treat entered email as a claimed contact field, not a verified identity. Without OTP or another identity proof, email impersonation cannot be completely prevented.
-- Ensure resume, duplicate-tab, retake and force-submit behavior remains compatible.
+## Phased implementation
 
-### Phase 3 — Admin and institute authorization
-- Audit admin membership documents and institute/center ownership mapping.
-- Enforce institute scope in Firestore rules and trusted functions, not only in UI filters.
-- Restrict super-admin-only operations separately from institute-admin operations.
-- Test cross-institute read/write denial using the Firebase Emulator.
+### Phase 0 — Safety baseline (in progress)
+- Preserve backup and development branches.
+- Record existing Firestore shapes, rules, and all read/write paths.
+- Capture regression cases for login, center validation, exam start/resume, autosave, feedback, result review, admin leaderboard, force-save, exports and retake behavior.
+- Establish Emulator/browser tests before security-sensitive changes.
 
-### Phase 4 — Exam session integrity and question confidentiality
-- Establish server-issued start/deadline timestamps and server-side finalization.
-- Treat browser tab/focus events as telemetry, not cryptographic proof of cheating.
-- Move answer keys out of public static assets. Deliver only question content needed by the client; keep evaluation keys server-only.
-- Keep question IDs/order stable so existing question banks and reports continue to work.
+### Phase 1 — Dormant modular foundation
+- Add isolated config and lifecycle core under `security/`.
+- Default all new modules to disabled.
+- Keep the foundation unreferenced by existing pages initially.
+- Verify syntax, safe defaults, idempotent start/stop and cleanup behavior.
 
-### Phase 5 — Firebase and dependency hardening
-- Add App Check after verifying supported web clients and rollout behavior.
-- Review API key application restrictions and authorized domains.
-- Add Storage rules if Storage is used; do not invent or deploy unused resources.
-- Pin and audit dependencies; address critical/high vulnerabilities without blind major-version upgrades.
+### Phase 2 — Browser monitoring modules
+- Refactor existing monitoring only after mapping current handlers and persisted counters.
+- Ensure exactly one authoritative listener per event and no stacked penalties.
+- Add independent toggles for visibility/focus, fullscreen, resize/split-screen, copy/paste and wake lock.
+- Preserve existing penalty thresholds and student-facing messages unless separately approved.
 
-### Phase 6 — Verification and release gate
-- Run Firestore Rules unit tests and Cloud Functions unit tests in Emulator Suite.
-- Run browser regression tests for student and both admin roles.
-- Verify existing records remain readable and exports/leaderboards are unchanged.
-- Review the exact diff and test report with the user.
-- Deploy only after explicit approval; merge to `main` only after explicit approval.
+### Phase 3 — Trusted result evaluation (separate backend change)
+- Design Firebase Cloud Functions (2nd gen) and Emulator tests.
+- Move answer-key evaluation, marks, negative marking, penalty caps, deadline checks and finalization to trusted server code.
+- Keep client result fields compatible with admin reporting.
+- Do not publish or deploy functions until reviewed and explicitly approved.
+- Move answer keys to server-readable, student-inaccessible storage only with a verified migration/rollback plan.
+
+### Phase 4 — Attempt/session integrity
+- Consider server-issued start/deadline timestamps and transactional finalization.
+- Preserve existing anonymous login; treat entered email as a claimed field, not verified identity.
+- Test duplicate tabs, resume, interrupted network, retake and force-save.
+
+### Phase 5 — Admin/institute authorization
+- Map admin roles, center ownership, all Firestore reads/writes and existing document shapes.
+- Enforce scope in rules/functions, not only UI filters.
+- Test cross-institute access denial in Emulator before any rules rollout.
+
+### Phase 6 — Firebase/dependency hardening
+- Evaluate App Check rollout, authorized domains, API-key restrictions, dependencies and any actual Storage usage.
+- Do not add or deploy unused services.
+
+### Phase 7 — Release gate
+- Run Firestore Rules and Functions Emulator tests plus browser regression tests for student, institute-admin and super-admin workflows.
+- Verify old records remain readable and reports/exports are unchanged.
+- Present exact diff, test report, risks and rollback plan.
+- Live deployment and merge require separate explicit user approval.
 
 ## Release blockers
 
-- Any test regression in existing login, exam flow, result review, reports, admin access, retake or force-submit.
-- Any change that makes old results unreadable.
-- Any rules change that locks out existing clients before a compatible backend is ready.
-- Any migration that deletes, rewrites, or exposes answer keys without a verified rollback.
-- Any Firebase production deployment without explicit user approval.
+- Any regression in existing login, exam flow, resume, feedback, result review, admin access, leaderboard, export, retake or force-save.
+- Any loss of access to historical records.
+- Any rule change that blocks existing clients before compatible code is ready.
+- Any client-side duplicate listeners or duplicate penalties.
+- Any unverified answer-key migration.
+- Any production Firebase change without explicit approval.
