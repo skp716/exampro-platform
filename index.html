@@ -1038,9 +1038,21 @@
     // Entry Window & Config Loader
     async function checkOverallExamWindow() {
       try {
-        await ensureStudentAuth();
+        const studentUser = await ensureStudentAuth();
         const docRef = doc(db, "exam_config", "current_test");
-        const snap = await withFirebaseRetry(()=>getDoc(docRef));
+        let snap;
+        try {
+          // Ensure Firestore has a valid, current Firebase ID token before
+          // checking the exam window. This is a read-only auth refresh.
+          await studentUser.getIdToken();
+          snap = await withFirebaseRetry(() => getDoc(docRef));
+        } catch (readError) {
+          // A stale/expired token can surface as permission-denied. Refresh
+          // once and retry only this configuration read; never weaken Rules.
+          if (readError?.code !== "permission-denied") throw readError;
+          await studentUser.getIdToken(true);
+          snap = await withFirebaseRetry(() => getDoc(docRef));
+        }
 
         if (!snap.exists()) {
           examConfigData = null;
