@@ -1633,11 +1633,15 @@
       const answers=session?.selectedAnswers||{};
       return Object.values(answers).filter(v=>v!==undefined&&v!==null&&v!=='').length;
     }
+    let completedResultAttemptIds=new Set();
     function renderRecoveryRows(){
       const body=document.getElementById('recovery-table-body');if(!body)return;
-      // Show only sessions that have not reached final_submitted.
-      // result_pending_feedback is a saved draft awaiting the student's final feedback step.
-      const pending=currentAnalyticsResults.filter(r=>['logged_in','in_progress','result_pending_feedback'].includes(r.status));
+      // A completed result is authoritative for this read-only recovery view.
+      // This also hides legacy sessions whose session status did not sync after result submission.
+      const pending=currentAnalyticsResults.filter(r=>
+        ['logged_in','in_progress','result_pending_feedback'].includes(r.status) &&
+        !completedResultAttemptIds.has(r.id)
+      );
       if(!pending.length){body.innerHTML='<tr><td colspan="6" style="text-align:center;">No pending or incomplete attempts.</td></tr>';return;}
       body.innerHTML=pending.map(r=>{
         const label=r.status==='logged_in'?'Logged In — Not Started':r.status==='result_pending_feedback'?'Result Ready — Feedback Pending':'Test In Progress';
@@ -1947,6 +1951,7 @@
 
 
     let liveSessionsUnsubscribe=null;
+    let completedResultsUnsubscribe=null;
     window.fetchLiveDatabaseRecords = async () => {
       const analyticsBody = document.getElementById('analytics-table-body');
       const leaderboardBody = document.getElementById('leaderboard-table-body');
@@ -1954,6 +1959,18 @@
       leaderboardBody.innerHTML = '<tr><td colspan="7" style="text-align:center;"><i class="fa-solid fa-spinner fa-spin"></i> Fetching records...</td></tr>';
       try {
         if(liveSessionsUnsubscribe) liveSessionsUnsubscribe();
+        if(completedResultsUnsubscribe) completedResultsUnsubscribe();
+        completedResultAttemptIds=new Set();
+        completedResultsUnsubscribe=onSnapshot(collection(db,'results'),resultSnap=>{
+          completedResultAttemptIds=new Set();
+          resultSnap.forEach(resultDoc=>{
+            const result=resultDoc.data();
+            if(result.status==='completed'||result.completed===true){
+              completedResultAttemptIds.add(result.attemptId||resultDoc.id);
+            }
+          });
+          renderRecoveryRows();
+        });
         liveSessionsUnsubscribe=onSnapshot(collection(db,'exam_sessions'),snap=>{
         currentAnalyticsResults = [];
         snap.forEach(docSnap => {
