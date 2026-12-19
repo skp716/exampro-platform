@@ -2684,7 +2684,10 @@
       if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
       const draftSaved = await saveDraftResult();
       if(draftSaved){
-        await saveExamProgress({status:'result_pending_feedback',resultCalculatedAt:new Date(),submittedAt:new Date(),score:finalizedScoreString,...finalMetrics});
+        // Reaching the performance report is the final exam submission.
+        // Feedback is optional follow-up metadata and must not control whether
+        // the student's score/report is treated as a completed attempt.
+        await saveExamProgress({status:'final_submitted',resultCalculatedAt:new Date(),submittedAt:new Date(),score:finalizedScoreString,...finalMetrics});
       }else{
         showExamModal('security','Result Sync Pending','Your answers remain available for retry, but the draft result could not be synced. Keep this page open and use Submit & Complete again.','Close',null,'primary');
       }
@@ -2761,11 +2764,19 @@
         subjects:[...new Set(questionsList.map(q => q._subjectName).filter(Boolean))],
         score:finalizedScoreString,
         correct:finalMetrics.correct||0, wrong:finalMetrics.wrong||0,
+        attempted:finalMetrics.attempted||0,
+        unanswered:Math.max(0,questionsList.length-(finalMetrics.attempted||0)),
+        timeTakenSeconds:finalMetrics.timeTakenSeconds||0,
+        timeTakenText:finalMetrics.timeTakenText||'',
+        securityViolations:securityEvents.length,
+        securityEvents:securityEvents.slice(-50),
         tabSwitches:Math.min(maxTabSwitches,parseInt(sessionStorage.getItem('tabSwitches')||'0')),
         copiesAttempted:parseInt(sessionStorage.getItem('copiesAttempted')||'0'),
         penaltiesApplied:Number(sessionStorage.getItem('penaltiesApplied')||'0'),
         feedback:document.getElementById('feedback-input').value.trim() || 'None',
-        status:'draft', completed:false,
+        doubt:document.getElementById('doubt-input').value.trim() || 'None',
+        rating:selectedRating||0,
+        status:'completed', completed:true,
         submittedAt:new Date(), updatedAt:new Date()
       };
       try{
