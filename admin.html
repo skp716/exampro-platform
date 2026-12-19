@@ -1846,33 +1846,42 @@
              existingData?.completed===true){
             return false;
           }
-          const latestAnswerCount=getSavedAnswerCount(latest);
-          if(latestAnswerCount!==getSavedAnswerCount(session) ||
-             JSON.stringify(latest.selectedAnswers||{})!==JSON.stringify(session.selectedAnswers||{}) ||
-             JSON.stringify(latest.questionOrder||[])!==JSON.stringify(session.questionOrder||[]) ||
-             Number(latest.penaltiesApplied||0)!==Number(session.penaltiesApplied||0) ||
-             Number(latest.tabSwitches||0)!==Number(session.tabSwitches||0) ||
-             Number(latest.copiesAttempted||0)!==Number(session.copiesAttempted||0) ||
-             JSON.stringify(latest.securityEvents||[])!==JSON.stringify(session.securityEvents||[])){
-            throw new Error('Student progress changed during Force Save. Refresh the list and try again.');
-          }
+          // Finalize from the latest Firestore session read inside this transaction.
+          // A completed student submission may legitimately update session fields after
+          // the initial report read; never reject or overwrite it with that stale copy.
+          const latestHasAnswers=getSavedAnswerCount(latest)>0;
+          const latestLoginOnly=latest.status==='logged_in'&&!latestHasAnswers;
+          const latestMetrics=snapshots.length?calculateAdminAttempt(latest,snapshots):null;
+          const latestPayload={...resultPayload,
+            score:!latestLoginOnly&&latestMetrics?.evaluated?`${latestMetrics.score}/${latestMetrics.total}`:'Not evaluated',
+            correct:latestLoginOnly?0:(latestMetrics?.correct||0),
+            wrong:latestLoginOnly?0:(latestMetrics?.wrong||0),
+            attempted:latestLoginOnly?0:(latestMetrics?.attempted||0),
+            unanswered:latestLoginOnly?null:(latestMetrics?.unanswered??null),
+            performanceMetrics:!latestLoginOnly&&latestMetrics?{correct:latestMetrics.correct,wrong:latestMetrics.wrong,unanswered:latestMetrics.unanswered,attempted:latestMetrics.attempted,score:latestMetrics.score,total:latestMetrics.total,percentage:latestMetrics.percentage,accuracy:latestMetrics.accuracy,penaltyApplied:latestMetrics.penaltyApplied,evaluated:latestMetrics.evaluated,subjectBreakdown:latestMetrics.subjectBreakdown}:null,
+            selectedAnswers:latest.selectedAnswers||{},
+            tabSwitches:Number(latest.tabSwitches)||0,copiesAttempted:Number(latest.copiesAttempted)||0,
+            penaltiesApplied:Number(latest.penaltiesApplied)||0,
+            feedback:latest.feedback||'None',doubt:latest.doubt||'None',
+            status:latestLoginOnly?'admin_saved_no_answers':'completed',completed:!latestLoginOnly
+          };
           const previous=existingResult.exists()?existingResult.data():{};
-          const finalizedResult={...previous,...resultPayload,
-            feedback:previous.feedback??resultPayload.feedback,
-            doubt:previous.doubt??resultPayload.doubt};
+          const finalizedResult={...previous,...latestPayload,
+            feedback:previous.feedback??latestPayload.feedback,
+            doubt:previous.doubt??latestPayload.doubt};
           if(previous.rating!==undefined&&previous.rating!==null)finalizedResult.rating=previous.rating;
           else delete finalizedResult.rating;
           transaction.set(resultRef,finalizedResult,{merge:false});
           transaction.set(sessionRef,{
-            status:loginOnly?'admin_saved_no_answers':'final_submitted',
-            score:resultPayload.score,correct:resultPayload.correct,wrong:resultPayload.wrong,
-            attempted:resultPayload.attempted,unanswered:resultPayload.unanswered,
+            status:latestLoginOnly?'admin_saved_no_answers':'final_submitted',
+            score:latestPayload.score,correct:latestPayload.correct,wrong:latestPayload.wrong,
+            attempted:latestPayload.attempted,unanswered:latestPayload.unanswered,
             adminForced:true,forcedBy:adminUid,forcedAt:now,submittedAt:now,lastSeen:now
           },{merge:true});
-          return true;
+          return {saved:true,loginOnly:latestLoginOnly};
         });
         if(!committed){alert('This attempt has already been finalized. No duplicate result was created.');return;}
-        alert(loginOnly?'Login record saved. No exam answers or completed result were recorded.':'Saved responses have been force-submitted and finalized.');
+        alert(committed.loginOnly?'Login record saved. No exam answers or completed result were recorded.':'Saved responses have been force-submitted and finalized.');
         await viewAdminPerformanceReport(attemptId);
       }catch(error){console.error('Admin force save failed:',error);alert('Force Save failed: '+error.message);}
     };
