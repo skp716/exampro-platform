@@ -1635,12 +1635,12 @@
     }
     function renderRecoveryRows(){
       const body=document.getElementById('recovery-table-body');if(!body)return;
-      // Only attempts that have not been submitted are eligible here.
-      // result_pending_feedback and final_submitted already have submitted answers.
+      // Show only sessions that have not reached final_submitted.
+      // result_pending_feedback is a saved draft awaiting the student's final feedback step.
       const pending=currentAnalyticsResults.filter(r=>['logged_in','in_progress','result_pending_feedback'].includes(r.status));
       if(!pending.length){body.innerHTML='<tr><td colspan="6" style="text-align:center;">No pending or incomplete attempts.</td></tr>';return;}
       body.innerHTML=pending.map(r=>{
-        const label=r.status==='logged_in'?'Logged In — Not Started':'Test In Progress';
+        const label=r.status==='logged_in'?'Logged In — Not Started':r.status==='result_pending_feedback'?'Result Ready — Feedback Pending':'Test In Progress';
         const forceAction=`<button type="button" class="btn btn-success" style="padding:.45rem .65rem;font-size:.78rem;" onclick="forceSaveStudentAttempt('${r.id}')"><i class="fa-solid fa-cloud-arrow-up"></i> Force Save</button>`;
         return `<tr>
           <td><strong>${escapeHTML(r.name)}</strong><br><small>${escapeHTML(r.email)}</small></td>
