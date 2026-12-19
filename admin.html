@@ -1637,7 +1637,7 @@
       const body=document.getElementById('recovery-table-body');if(!body)return;
       // Only attempts that have not been submitted are eligible here.
       // result_pending_feedback and final_submitted already have submitted answers.
-      const pending=currentAnalyticsResults.filter(r=>['logged_in','in_progress'].includes(r.status));
+      const pending=currentAnalyticsResults.filter(r=>['logged_in','in_progress','result_pending_feedback'].includes(r.status));
       if(!pending.length){body.innerHTML='<tr><td colspan="6" style="text-align:center;">No pending or incomplete attempts.</td></tr>';return;}
       body.innerHTML=pending.map(r=>{
         const label=r.status==='logged_in'?'Logged In — Not Started':'Test In Progress';
@@ -1807,7 +1807,7 @@
       try{
         const data=await getAttemptReportData(attemptId);
         const {session,snapshots,metrics}=data;
-        if(!['logged_in','in_progress'].includes(session.status)){
+        if(!['logged_in','in_progress','result_pending_feedback'].includes(session.status)){
           alert('This attempt has already been submitted or is not eligible for Force Save. No result was changed.');return;
         }
         const now=new Date(),adminUid=auth.currentUser?.uid||'';
@@ -1839,9 +1839,9 @@
           if(!liveSession.exists())throw new Error('Attempt session no longer exists.');
           const latest=liveSession.data();
           const existingData=existingResult.exists()?existingResult.data():null;
-          // Only never-submitted sessions can be force-saved. This also blocks
-          // result-pending-feedback sessions that already have a saved draft.
-          if(!['logged_in','in_progress'].includes(latest.status) ||
+          // Allow recovery of attempts stranded before final submission, including
+          // result-pending-feedback sessions with a saved draft. Completed attempts remain blocked.
+          if(!['logged_in','in_progress','result_pending_feedback'].includes(latest.status) ||
              ['final_submitted','completed'].includes(existingData?.status) ||
              existingData?.completed===true){
             return false;
